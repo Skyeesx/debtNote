@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { useNotifications } from '../lib/useNotifications'
 import NotificationsInbox from './NotificationsInbox'
 import InviteModal from './InviteModal'
 
-export default function Navbar({ session }) {
+export default function Navbar({ session, inbox }) {
   const user = session.user
   const name = user.user_metadata?.display_name || user.email
-  const { notifications, unreadCount, markRead, markAllRead } = useNotifications(user.id)
+  const { notifications, unreadCount, markRead, markAllRead } = inbox
   const [showInbox, setShowInbox] = useState(false)
   const [showInvite, setShowInvite] = useState(false)
 

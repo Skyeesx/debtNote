@@ -24,7 +24,7 @@ export default function NotificationsInbox({ notifications, unreadCount, onRead,
               >
                 {n.message}
                 <span className="block text-xs text-gray-400 font-normal">
-                  {new Date(n.created_at).toLocaleString()}
+                  {new Date(n.created_at).toLocaleDateString()}
                 </span>
               </button>
             </li>

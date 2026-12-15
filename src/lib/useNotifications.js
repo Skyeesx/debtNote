@@ -54,7 +54,24 @@ export function useNotifications(userId) {
       .is('read_at', null)
   }, [userId])
 
+  // opening a debt clears the "new" highlight for every notification about it
+  const markDebtRead = useCallback(
+    async (debtId) => {
+      const readAt = new Date().toISOString()
+      setNotifications((prev) =>
+        prev.map((n) => (n.debt_id === debtId && !n.read_at ? { ...n, read_at: readAt } : n))
+      )
+      await supabase
+        .from('notifications')
+        .update({ read_at: readAt })
+        .eq('user_id', userId)
+        .eq('debt_id', debtId)
+        .is('read_at', null)
+    },
+    [userId]
+  )
+
   const unreadCount = notifications.filter((n) => !n.read_at).length
 
-  return { notifications, unreadCount, markRead, markAllRead }
+  return { notifications, unreadCount, markRead, markAllRead, markDebtRead }
 }

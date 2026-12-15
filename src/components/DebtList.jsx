@@ -13,7 +13,7 @@ const TAGS = {
 // shared by the header and every row so the columns line up on wide screens
 const COLUMNS = 'md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_7rem_6.5rem_8rem]'
 
-export default function DebtList({ debts, userId, onSelect }) {
+export default function DebtList({ debts, userId, unreadDebtIds, onSelect }) {
   if (debts.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-gray-300 p-8 text-gray-600">
@@ -41,17 +41,25 @@ export default function DebtList({ debts, userId, onSelect }) {
           const other = iAmLender ? debt.borrower : debt.lender
           const otherName = other?.display_name ?? 'Unknown'
           const yourTurn = debt.status === 'pending' && debt.created_by !== userId
+          const hasUpdate = unreadDebtIds?.has(debt.id) ?? false
 
           return (
             <li key={debt.id}>
               <button
                 onClick={() => onSelect?.(debt)}
                 className={`grid w-full grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 border-l-4 px-4 py-3 text-left hover:bg-gray-50 ${COLUMNS} ${
-                  yourTurn ? 'border-l-yellow-500' : 'border-l-transparent'
+                  hasUpdate ? 'border-l-blue-600 bg-blue-50' : yourTurn ? 'border-l-yellow-500' : 'border-l-transparent'
                 }`}
               >
                 <span className="order-1 min-w-0 md:order-none">
-                  <span className="block truncate font-medium">{otherName}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-medium">{otherName}</span>
+                    {hasUpdate && (
+                      <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">
+                        New
+                      </span>
+                    )}
+                  </span>
                   <span className="block text-sm text-gray-500">
                     {iAmLender ? 'owes you' : 'you owe'}
                     {yourTurn && ' · waiting for your answer'}

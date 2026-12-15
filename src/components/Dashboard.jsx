@@ -5,7 +5,7 @@ import DebtList from './DebtList'
 import CreateDebtModal from './CreateDebtModal'
 import DebtDetailModal from './DebtDetailModal'
 
-export default function Dashboard({ session }) {
+export default function Dashboard({ session, notifications, markDebtRead }) {
   const userId = session.user.id
   const [balance, setBalance] = useState({ lent: 0, borrowed: 0, net: 0 })
   const [debts, setDebts] = useState([])
@@ -17,6 +17,8 @@ export default function Dashboard({ session }) {
   const [selectedId, setSelectedId] = useState(null)
   // derive from the list so the open modal updates after a reload
   const selected = debts.find((d) => d.id === selectedId) ?? null
+  // a new notification means a debt changed, so the list reloads by itself
+  const latestNotificationId = notifications[0]?.id
 
   useEffect(() => {
     let active = true
@@ -54,7 +56,7 @@ export default function Dashboard({ session }) {
     return () => {
       active = false
     }
-  }, [refreshKey])
+  }, [refreshKey, latestNotificationId])
 
   function reload() {
     setRefreshKey((k) => k + 1)
@@ -64,6 +66,14 @@ export default function Dashboard({ session }) {
   if (error) return <p className="text-red-700">Could not load your debts: {error}</p>
 
   const waiting = debts.filter((d) => d.status === 'pending' && d.created_by !== userId).length
+
+  // debts with an unread notification are highlighted and listed first
+  const unreadDebtIds = new Set(
+    notifications.filter((n) => !n.read_at && n.debt_id).map((n) => n.debt_id)
+  )
+  const sortedDebts = [...debts].sort(
+    (a, b) => Number(unreadDebtIds.has(b.id)) - Number(unreadDebtIds.has(a.id))
+  )
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -83,7 +93,15 @@ export default function Dashboard({ session }) {
 
       <section>
         <h2 className="mb-3 text-lg font-semibold">Debts</h2>
-        <DebtList debts={debts} userId={userId} onSelect={(d) => setSelectedId(d.id)} />
+        <DebtList
+          debts={sortedDebts}
+          userId={userId}
+          unreadDebtIds={unreadDebtIds}
+          onSelect={(d) => {
+            setSelectedId(d.id)
+            markDebtRead(d.id)
+          }}
+        />
       </section>
 
       {showCreate && (
