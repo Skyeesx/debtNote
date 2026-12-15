@@ -1,3 +1,5 @@
+import { statusLabel } from '../lib/statusLabel'
+
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
 const TAGS = {
@@ -74,7 +76,7 @@ export default function DebtList({ debts, userId, onSelect }) {
                 </span>
 
                 <span className="order-5 justify-self-end md:order-none md:col-start-4 md:row-start-1 md:justify-self-start">
-                  <span className={`tag ${TAGS[debt.status]}`}>{debt.status}</span>
+                  <span className={`tag ${TAGS[debt.status]}`}>{statusLabel(debt.status)}</span>
                 </span>
               </button>
             </li>

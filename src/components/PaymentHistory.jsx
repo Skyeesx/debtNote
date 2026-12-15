@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { statusLabel } from '../lib/statusLabel'
+import DeclineForm from './DeclineForm'
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
@@ -11,21 +13,26 @@ const BADGES = {
 
 export default function PaymentHistory({ payments, userId, onChanged }) {
   const [busyId, setBusyId] = useState(null)
+  const [decliningId, setDecliningId] = useState(null)
   const [error, setError] = useState('')
 
-  async function changeStatus(paymentId, status) {
+  async function changeStatus(paymentId, status, reason) {
     setBusyId(paymentId)
     setError('')
+    const patch = status === 'disputed' ? { status, decline_reason: reason } : { status }
     const { data, error: updateError } = await supabase
       .from('payments')
-      .update({ status })
+      .update(patch)
       .eq('id', paymentId)
       .select()
     setBusyId(null)
 
     if (updateError) setError(updateError.message)
     else if (!data || data.length === 0) setError('Update was not allowed.')
-    else onChanged()
+    else {
+      setDecliningId(null)
+      onChanged()
+    }
   }
 
   if (payments.length === 0) {
@@ -39,44 +46,60 @@ export default function PaymentHistory({ payments, userId, onChanged }) {
           const iAmCreator = p.created_by === userId
           const busy = busyId === p.id
           return (
-            <li key={p.id} className="border rounded-lg p-3 text-sm">
+            <li key={p.id} className="rounded-lg border border-gray-200 p-3 text-sm">
               <div className="flex items-center justify-between">
-                <span className="font-medium">{money.format(p.amount)}</span>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${BADGES[p.status]}`}>
-                  {p.status}
-                </span>
+                <span className="font-medium tabular-nums">{money.format(p.amount)}</span>
+                <span className={`tag ${BADGES[p.status]}`}>{statusLabel(p.status)}</span>
               </div>
               <p className="text-gray-500">
                 {p.paid_on}
                 {p.note && ` · ${p.note}`}
               </p>
 
+              {p.status === 'disputed' && p.decline_reason && (
+                <p className="mt-2 whitespace-pre-wrap rounded bg-red-50 px-2 py-1 text-red-800">
+                  {iAmCreator ? 'Declined: ' : 'You declined: '}
+                  {p.decline_reason}
+                </p>
+              )}
+
               {p.status === 'pending' && !iAmCreator && (
-                <div className="flex gap-2 mt-2">
-                  <button
-                    disabled={busy}
-                    onClick={() => changeStatus(p.id, 'confirmed')}
-                    className="flex-1 bg-green-600 text-white rounded-lg py-1 hover:bg-green-700 disabled:opacity-50"
-                  >
-                    Confirm
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => changeStatus(p.id, 'disputed')}
-                    className="flex-1 bg-red-600 text-white rounded-lg py-1 hover:bg-red-700 disabled:opacity-50"
-                  >
-                    Dispute
-                  </button>
+                <div className="mt-2">
+                  {decliningId === p.id ? (
+                    <DeclineForm
+                      prompt="Why are you declining this payment? They will see your reason."
+                      busy={busy}
+                      onSubmit={(reason) => changeStatus(p.id, 'disputed', reason)}
+                      onCancel={() => setDecliningId(null)}
+                    />
+                  ) : (
+                    <div className="flex gap-2">
+                      <button
+                        disabled={busy}
+                        onClick={() => changeStatus(p.id, 'confirmed')}
+                        className="flex-1 rounded-lg bg-green-600 py-1 text-white hover:bg-green-700 disabled:opacity-50"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => setDecliningId(p.id)}
+                        className="flex-1 rounded-lg bg-red-600 py-1 text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
               {p.status === 'pending' && iAmCreator && (
-                <p className="text-xs text-gray-400 mt-1">Waiting for the other person to confirm.</p>
+                <p className="mt-1 text-xs text-gray-400">Waiting for the other person to confirm.</p>
               )}
               {p.status === 'disputed' && iAmCreator && (
                 <button
                   disabled={busy}
                   onClick={() => changeStatus(p.id, 'pending')}
-                  className="mt-2 w-full border rounded-lg py-1 hover:bg-gray-50 disabled:opacity-50"
+                  className="btn-line mt-2 w-full py-1"
                 >
                   Resubmit
                 </button>
@@ -85,7 +108,7 @@ export default function PaymentHistory({ payments, userId, onChanged }) {
           )
         })}
       </ul>
-      {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
     </div>
   )
 }

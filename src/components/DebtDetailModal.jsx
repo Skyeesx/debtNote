@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { statusLabel } from '../lib/statusLabel'
 import Modal from './Modal'
 import PaymentModal from './PaymentModal'
 import PaymentHistory from './PaymentHistory'
+import DeclineForm from './DeclineForm'
+import EditDebtForm from './EditDebtForm'
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 const round2 = (n) => Math.round(n * 100) / 100
@@ -12,7 +15,7 @@ function describeChange(entry) {
   if (entry.action === 'insert') return `${label} created`
   const from = entry.before?.status
   const to = entry.after?.status
-  if (from !== to) return `${label} status: ${from} → ${to}`
+  if (from !== to) return `${label} status: ${statusLabel(from)} → ${statusLabel(to)}`
   return `${label} details edited`
 }
 
@@ -21,6 +24,8 @@ export default function DebtDetailModal({ debt, userId, onClose, onChanged }) {
   const [history, setHistory] = useState([])
   const [localKey, setLocalKey] = useState(0)
   const [showPayment, setShowPayment] = useState(false)
+  const [declining, setDeclining] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -59,19 +64,23 @@ export default function DebtDetailModal({ debt, userId, onClose, onChanged }) {
     onChanged()
   }
 
-  async function changeStatus(status) {
+  async function changeStatus(status, reason) {
     setBusy(true)
     setError('')
+    const patch = status === 'disputed' ? { status, decline_reason: reason } : { status }
     const { data, error: updateError } = await supabase
       .from('debts')
-      .update({ status })
+      .update(patch)
       .eq('id', debt.id)
       .select()
     setBusy(false)
 
     if (updateError) setError(updateError.message)
     else if (!data || data.length === 0) setError('Update was not allowed.')
-    else refreshAll()
+    else {
+      setDeclining(false)
+      refreshAll()
+    }
   }
 
   return (
@@ -81,11 +90,11 @@ export default function DebtDetailModal({ debt, userId, onClose, onChanged }) {
           <p className="text-sm text-gray-500">
             {iAmLender ? `You lent to ${otherName}` : `You borrowed from ${otherName}`}
           </p>
-          <p className="text-3xl font-bold">{money.format(debt.amount)}</p>
-          <p className="text-sm text-gray-600 mt-1">{debt.reason || 'No reason given'}</p>
+          <p className="text-3xl font-semibold tabular-nums">{money.format(debt.amount)}</p>
+          <p className="mt-1 text-sm text-gray-600">{debt.reason || 'No reason given'}</p>
           {debt.due_date && <p className="text-sm text-gray-500">Due {debt.due_date}</p>}
-          <p className="text-sm mt-2">
-            Status: <span className="font-medium">{debt.status}</span>
+          <p className="mt-2 text-sm">
+            Status: <span className="font-medium">{statusLabel(debt.status)}</span>
           </p>
           {['confirmed', 'partial', 'paid'].includes(debt.status) && (
             <p className="text-sm text-gray-600">
@@ -94,59 +103,92 @@ export default function DebtDetailModal({ debt, userId, onClose, onChanged }) {
           )}
         </div>
 
+        {/* why it was declined */}
+        {debt.status === 'disputed' && debt.decline_reason && (
+          <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            <p className="font-medium">
+              {iAmCreator ? `${otherName} declined this debt` : 'You declined this debt'}
+            </p>
+            <p className="mt-0.5 whitespace-pre-wrap">{debt.decline_reason}</p>
+          </div>
+        )}
+
         {/* debt actions */}
-        {debt.status === 'pending' && !iAmCreator && (
+        {debt.status === 'pending' && !iAmCreator && !declining && (
           <div className="flex gap-2">
             <button
               disabled={busy}
               onClick={() => changeStatus('confirmed')}
-              className="flex-1 bg-green-600 text-white rounded-lg py-2 hover:bg-green-700 disabled:opacity-50"
+              className="flex-1 rounded-lg bg-green-600 py-2 text-white hover:bg-green-700 disabled:opacity-50"
             >
               Confirm
             </button>
             <button
               disabled={busy}
-              onClick={() => changeStatus('disputed')}
-              className="flex-1 bg-red-600 text-white rounded-lg py-2 hover:bg-red-700 disabled:opacity-50"
+              onClick={() => setDeclining(true)}
+              className="flex-1 rounded-lg bg-red-600 py-2 text-white hover:bg-red-700 disabled:opacity-50"
             >
-              Dispute
+              Decline
             </button>
           </div>
         )}
 
-        {debt.status === 'pending' && iAmCreator && (
-          <p className="text-sm text-gray-500">Waiting for {otherName} to confirm or dispute.</p>
+        {debt.status === 'pending' && !iAmCreator && declining && (
+          <DeclineForm
+            prompt={`Why are you declining this? ${otherName} will see your reason.`}
+            busy={busy}
+            onSubmit={(reason) => changeStatus('disputed', reason)}
+            onCancel={() => setDeclining(false)}
+          />
         )}
 
-        {debt.status === 'disputed' && iAmCreator && (
-          <button
-            disabled={busy}
-            onClick={() => changeStatus('pending')}
-            className="w-full border rounded-lg py-2 hover:bg-gray-50 disabled:opacity-50"
-          >
-            Resubmit for confirmation
-          </button>
+        {iAmCreator && editing && ['pending', 'disputed'].includes(debt.status) && (
+          <EditDebtForm
+            debt={debt}
+            onCancel={() => setEditing(false)}
+            onSaved={() => {
+              setEditing(false)
+              refreshAll()
+            }}
+          />
+        )}
+
+        {debt.status === 'pending' && iAmCreator && !editing && (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-gray-500">Waiting for {otherName} to confirm or decline.</p>
+            <button onClick={() => setEditing(true)} className="btn-line shrink-0 px-3 py-1.5">
+              Edit
+            </button>
+          </div>
+        )}
+
+        {debt.status === 'disputed' && iAmCreator && !editing && (
+          <div className="flex gap-2">
+            <button disabled={busy} onClick={() => setEditing(true)} className="btn-solid flex-1">
+              Edit and resubmit
+            </button>
+            <button disabled={busy} onClick={() => changeStatus('pending')} className="btn-line flex-1">
+              Resubmit as is
+            </button>
+          </div>
         )}
 
         {debt.status === 'disputed' && !iAmCreator && (
-          <p className="text-sm text-gray-500">You disputed this debt. {otherName} can resubmit it.</p>
+          <p className="text-sm text-gray-500">{otherName} can resubmit this debt.</p>
         )}
 
         {canPay && (
-          <button
-            onClick={() => setShowPayment(true)}
-            className="w-full bg-blue-600 text-white rounded-lg py-2 hover:bg-blue-700"
-          >
+          <button onClick={() => setShowPayment(true)} className="btn-solid w-full">
             {iAmLender ? 'Record payment received' : 'Record payment made'}
           </button>
         )}
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-700">{error}</p>}
 
         {/* payments */}
         {['confirmed', 'partial', 'paid'].includes(debt.status) && (
           <div>
-            <h3 className="text-sm font-semibold mb-2">Payments</h3>
+            <h3 className="mb-2 text-sm font-semibold">Payments</h3>
             <PaymentHistory payments={payments} userId={userId} onChanged={refreshAll} />
           </div>
         )}
